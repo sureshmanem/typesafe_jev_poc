@@ -42,6 +42,9 @@ policy.py (plain, testable code)
           ▼
 FAST_TRACK | BELOW_DEDUCTIBLE | STANDARD_ADJUSTER | SENIOR_ADJUSTER
 COVERAGE_REVIEW | SIU_REVIEW | HUMAN_TRIAGE   (+ priority flag, + reasons)
+          │                               │
+          │                               └─ if claim_type == other: 2nd Jev call,
+          │                                  Choice other_subtype -> which human desk
           │
           ▼  only SIU_REVIEW and SENIOR_ADJUSTER (--briefings)
 briefing.py: System Two, Claude Opus 5 drafts the adjuster briefing
@@ -123,7 +126,7 @@ A live run through OpenRouter on 2026-09-24 against `data/claims.json`:
 | C-1006 | SENIOR ADJ.     | liability (1.00)          | 0.9 | 0.28 | injury p=0.99; third-party liability                    |
 | C-1007 | COVERAGE REV.   | property_water (0.99)     | 1.6 | 0.12 | water loss on an auto-only policy (p=0.07)              |
 | C-1008 | BELOW DEDUCT.   | auto_comprehensive (1.00) | 0.0 | 0.09 | $180 ≤ $250 deductible                                  |
-| C-1009 | HUMAN TRIAGE    | other (1.00)              | 0.3 | 0.21 | fits no known type (see "Confident 'other'" below)      |
+| C-1009 | HUMAN TRIAGE    | other (1.00)              | 0.3 | 0.21 | sub-type not_enough_information -> call claimant        |
 | C-1010 | SIU (FRAUD)     | auto_collision (1.00)     | 0.3 | 0.52 | inconsistent story, vague details, pre-existing damage  |
 
 The batch made 10 calls, one per claim with all 9 questions. Latency was
@@ -140,6 +143,28 @@ What stood out compared with the offline simulator:
   is of its answer, not how clear the claim is. So the first version let it
   through to coverage review. `policy.py` now sends any `other` claim to
   `HUMAN_TRIAGE`. Fraud review still takes priority.
+
+## Hierarchical classification for "other"
+
+The first pass has one catch-all option, `other`. Adding every rare claim kind to
+the main Choice would weaken it for the common cases. Instead, when Jev answers
+`other`, `pipeline.py` makes a **second Jev call** with a finer Choice
+(`questions.OTHER_SUBTYPES`). The claim still goes to `HUMAN_TRIAGE`, but the
+sub-type picks the desk (`policy.OTHER_QUEUES`):
+
+| Sub-type                 | Desk                                            |
+| ------------------------ | ----------------------------------------------- |
+| `personal_property`      | personal-property desk                          |
+| `identity_theft`         | identity-theft desk                             |
+| `workmanship_dispute`    | coverage team (workmanship is usually excluded) |
+| `tenant_damage`          | landlord/rental desk                            |
+| `not_enough_information` | call claimant for details                       |
+
+If the sub-type answer's confidence is below `min_type_confidence`, the claim
+goes to "general triage". Only `other` claims pay for the extra call, which
+adds roughly 100–300 ms. On the labelled set, the second-level call picked the
+right sub-type **6/6** times. For example, C-1009 is now routed to
+`HUMAN TRIAGE -> call claimant for details`.
 
 ## System Two: adjuster briefings
 
@@ -198,6 +223,7 @@ Results on `~typesafe/jev-latest` via OpenRouter:
 | ------------------ | ------------: | -----------: |
 | claim_type         | 100% (50/50)  | 100%         |
 | injury Noul        | precision 1.00, recall 1.00 | same |
+| other_subtype (2nd call) | –       | 6/6          |
 | fraud score        | recall 0.71 @0.5 (AUC 1.00) | recall 1.00 @0.4 |
 | route accuracy     | 90%           | **98%**      |
 | costly errors      | 2 (missed fraud) | **0**     |
@@ -250,6 +276,12 @@ trusting them.
 2. ~~Build an evaluation harness and tune thresholds.~~ Done on 50 synthetic
    labelled claims. Before production, swap in real labelled claims and keep a held-out split.
 3. ~~Add a System Two step (Claude briefings for SIU and senior routes).~~ Done.
-4. Split `other` into sub-types with a second, hierarchical classification question.
+4. ~~Split `other` into sub-types with a second, hierarchical classification question.~~ Done.
+
+Further ideas:
+
+- Replace the 50 synthetic claims with real labelled history, and keep a held-out split for threshold tuning.
+- Tune the Claude briefing prompt against adjuster feedback. Try `effort: "low"` and measure whether quality holds.
+- Run Jev on every incoming claim in a queue worker. At ~$0.00004 per decision, cost is negligible next to adjuster time.
 
 Docs: https://docs.typesafe.ai (API: `/api`, patterns: `/patterns/confidence-routing`).

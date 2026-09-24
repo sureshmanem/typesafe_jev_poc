@@ -8,11 +8,11 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from typesafe_sdk import AsyncTypeSafeClient
+from typesafe_sdk import AsyncTypeSafeClient, SystemOneResponse
 
 from . import simulator
 from .policy import Decision, decide, jev_state
-from .questions import build_questions
+from .questions import build_other_questions, build_questions
 from .response import ClaimTriageResponse
 
 PRICE_PER_MTOK = 0.042  # USD per million input tokens; output is free
@@ -25,6 +25,7 @@ class Result:
     response: ClaimTriageResponse
     decision: Decision
     latency_ms: float
+    subtype: SystemOneResponse | None = None  # second-level call, only for "other"
 
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api"
@@ -69,6 +70,10 @@ def make_client() -> AsyncTypeSafeClient:
             )
 
 
+async def classify_other(client: AsyncTypeSafeClient, claim: dict[str, Any]) -> SystemOneResponse:
+    return await client.system_one(jev_state(claim), build_other_questions())
+
+
 async def triage_one(client: AsyncTypeSafeClient, claim: dict[str, Any]) -> Result:
     start = time.perf_counter()
     response = await client.system_one(
@@ -76,8 +81,12 @@ async def triage_one(client: AsyncTypeSafeClient, claim: dict[str, Any]) -> Resu
         build_questions(),
         response_model=ClaimTriageResponse,
     )
+    subtype = None
+    if response.claim_type.choice == "other":
+        subtype = await classify_other(client, claim)
     latency_ms = (time.perf_counter() - start) * 1000
-    return Result(claim, response, decide(claim, response), latency_ms)
+    other = subtype.choices["other_subtype"] if subtype else None
+    return Result(claim, response, decide(claim, response, other=other), latency_ms, subtype)
 
 
 async def triage_all(claims: list[dict[str, Any]]) -> list[Result]:

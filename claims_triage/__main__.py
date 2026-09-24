@@ -69,9 +69,13 @@ def print_explain(result: Result) -> None:
     print(json.dumps(result.response.raw_http_response.json()["answers"], indent=2))
     print("\n── Decision (deterministic code in policy.py) ─────────────────────")
     d = result.decision
-    print(f"route={d.route.value} priority={d.priority} fraud_score={d.fraud_score}")
+    print(f"route={d.route.value} priority={d.priority} fraud_score={d.fraud_score}"
+          + (f" queue={d.queue!r}" if d.queue else ""))
     for reason in d.reasons:
         print(f"  - {reason}")
+    if result.subtype is not None:
+        print("\n── Second-level call (only because claim_type == other) ──────────")
+        print(json.dumps(result.subtype.raw_http_response.json()["answers"], indent=2))
 
 
 def print_table(results: list[Result]) -> None:
@@ -81,7 +85,7 @@ def print_table(results: list[Result]) -> None:
         ctype = f"{d.claim_type} ({d.type_confidence:.2f})"
         print(
             f"{d.claim_id:<8} {ROUTE_LABEL[d.route.value]:<14} {ctype:<26} "
-            f"{d.severity:>4.1f} {d.fraud_score:>5.2f} {'!' if d.priority else '':<3}  {'; '.join(d.reasons)}"
+            f"{d.severity:>4.1f} {d.fraud_score:>5.2f} {'!' if d.priority else '':<3}  {'; '.join(d.reasons)}{f' -> {d.queue}' if d.queue else ''}"
         )
 
 

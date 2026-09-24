@@ -47,3 +47,12 @@ def test_openrouter_key_selects_openrouter(monkeypatch):
     assert pipeline.backend() == "openrouter"
     monkeypatch.setenv("TYPESAFE_API_KEY", "sk-test")
     assert pipeline.backend() == "typesafe"
+
+
+def test_second_level_call_only_for_other():
+    results = asyncio.run(pipeline.triage_all(CLAIMS))
+    for r in results:
+        assert (r.subtype is not None) == (r.response.claim_type.choice == "other")
+    c1009 = next(r for r in results if r.claim["id"] == "C-1009")
+    assert c1009.subtype.choices["other_subtype"].choice == "not_enough_information"
+    assert c1009.decision.queue == "call claimant for details"

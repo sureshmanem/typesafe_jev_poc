@@ -13,6 +13,8 @@ from datetime import date
 from enum import Enum
 from typing import Any
 
+from typesafe_sdk import ChoiceAnswer
+
 from .questions import FRAUD_SIGNALS
 from .response import ClaimTriageResponse
 
@@ -44,6 +46,17 @@ NEW_POLICY_WEIGHT = 0.3
 LATE_REPORT_WEIGHT = 0.15
 
 
+# Desk for each second-level "other" sub-type (see questions.OTHER_SUBTYPES).
+OTHER_QUEUES = {
+    "personal_property": "personal-property desk",
+    "identity_theft": "identity-theft desk",
+    "workmanship_dispute": "coverage team (workmanship is usually excluded)",
+    "tenant_damage": "landlord/rental desk",
+    "not_enough_information": "call claimant for details",
+}
+GENERAL_QUEUE = "general triage"
+
+
 class Route(str, Enum):
     FAST_TRACK = "fast_track"                 # auto-approve, pay without an adjuster
     BELOW_DEDUCTIBLE = "below_deductible"     # tell the claimant, no payout expected
@@ -64,6 +77,7 @@ class Decision:
     fraud_score: float
     priority: bool
     reasons: list[str] = field(default_factory=list)
+    queue: str | None = None  # which human desk, for HUMAN_TRIAGE claims
 
 
 def jev_state(claim: dict[str, Any]) -> dict[str, Any]:
@@ -103,7 +117,14 @@ def fraud_score(r: ClaimTriageResponse, rules: dict[str, float]) -> float:
     return round(1 - keep, 3)
 
 
-def decide(claim: dict[str, Any], r: ClaimTriageResponse, t: Thresholds = DEFAULT_THRESHOLDS) -> Decision:
+def decide(
+    claim: dict[str, Any],
+    r: ClaimTriageResponse,
+    t: Thresholds = DEFAULT_THRESHOLDS,
+    other: ChoiceAnswer | None = None,
+) -> Decision:
+    """`other` is the second-level sub-type answer, present only when Jev's
+    first pass said the claim fits no standard type."""
     ctype = r.claim_type
     severity = r.severity
     injury = r.injury_reported.noul
@@ -113,7 +134,7 @@ def decide(claim: dict[str, Any], r: ClaimTriageResponse, t: Thresholds = DEFAUL
     amount = claim["claimed_amount"]
     deductible = claim["policy"]["deductible"]
 
-    def done(route: Route, *reasons: str) -> Decision:
+    def done(route: Route, *reasons: str, queue: str | None = None) -> Decision:
         return Decision(
             claim_id=claim["id"],
             route=route,
@@ -123,15 +144,24 @@ def decide(claim: dict[str, Any], r: ClaimTriageResponse, t: Thresholds = DEFAUL
             fraud_score=fraud,
             priority=r.claimant_distress.score >= t.priority_distress,
             reasons=list(reasons),
+            queue=queue,
         )
 
     # Checked in order of how costly a wrong decision would be.
+    # A confident second-level answer picks the human desk; otherwise a
+    # generalist takes it.
+    sub_ok = other is not None and other.confidence >= t.min_type_confidence
+    sub_reasons = [f"sub-type {other.choice} ({other.confidence:.2f})"] if sub_ok else []
+    desk = OTHER_QUEUES.get(other.choice, GENERAL_QUEUE) if sub_ok else GENERAL_QUEUE
+
     if ctype.confidence < t.min_type_confidence:
         top = sorted(ctype.probabilities.items(), key=lambda kv: -kv[1])[:2]
         return done(
             Route.HUMAN_TRIAGE,
             f"claim type unclear (confidence {ctype.confidence:.2f}): "
             + " vs ".join(f"{k} {v:.0%}" for k, v in top),
+            *sub_reasons,
+            queue=desk,
         )
 
     if fraud >= t.siu_fraud:
@@ -141,7 +171,8 @@ def decide(claim: dict[str, Any], r: ClaimTriageResponse, t: Thresholds = DEFAUL
     # Confidence says how sure Jev is of its label, not how clear the claim is:
     # a confident "other" means "I'm sure this fits none of the types".
     if ctype.choice == "other":
-        return done(Route.HUMAN_TRIAGE, f"claim fits no known type (other, confidence {ctype.confidence:.2f})")
+        reason = f"claim fits no known type (other, confidence {ctype.confidence:.2f})"
+        return done(Route.HUMAN_TRIAGE, reason, *sub_reasons, queue=desk)
 
     if coverage < t.min_coverage:
         return done(

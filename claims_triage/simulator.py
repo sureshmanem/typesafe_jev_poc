@@ -34,6 +34,13 @@ CHOICE_CUES: dict[str, dict[str, list[str]]] = {
         "liability": ["slipped", "tripped", "neighbor's", "sued", "lawyer", "their fence", "fell on my", "dog bit"],
         "other": [],
     },
+    "other_subtype": {
+        "personal_property": ["phone", "jewelry", "luggage", "wallet", "fell in", "lost my"],
+        "identity_theft": ["identity", "credit card", "in my name", "bank account"],
+        "workmanship_dispute": ["contractor", "renovation", "bad job", "repair shop", "builder"],
+        "tenant_damage": ["tenant", "renter", "moved out", "landlord"],
+        "not_enough_information": ["something happened", "not sure", "call me", "file a claim", "not really sure"],
+    },
 }
 SCORE_CUES: dict[str, list[list[str]]] = {
     "severity": [

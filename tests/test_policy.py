@@ -131,3 +131,31 @@ def test_fraud_still_beats_other():
     r = response(claim_type=choice({"other": 0.99, "auto_collision": 0.01}, 0.99),
                  fraud_payment_pressure=noul(0.95), fraud_vague_details=noul(0.95), fraud_inconsistent_story=noul(0.95))
     assert decide(claim(), r).route is Route.SIU_REVIEW
+
+
+OTHER = {"claim_type": choice({"other": 0.99, "auto_collision": 0.01}, 0.99)}
+
+
+def subtype(name: str, confidence: float):
+    from typesafe_sdk import ChoiceAnswer
+    return ChoiceAnswer(choice=name, probabilities={name: 1.0}, confidence=confidence)
+
+
+def test_other_subtype_picks_the_desk():
+    d = decide(claim(), response(**OTHER), other=subtype("identity_theft", 0.95))
+    assert d.route is Route.HUMAN_TRIAGE
+    assert d.queue == "identity-theft desk"
+    assert "sub-type identity_theft (0.95)" in d.reasons
+
+
+def test_unsure_subtype_falls_back_to_general_triage():
+    d = decide(claim(), response(**OTHER), other=subtype("tenant_damage", 0.2))
+    assert d.queue == "general triage"
+
+
+def test_no_subtype_call_means_general_triage():
+    assert decide(claim(), response(**OTHER)).queue == "general triage"
+
+
+def test_non_human_routes_have_no_queue():
+    assert decide(claim(), response()).queue is None

@@ -92,3 +92,23 @@ def build_questions() -> dict[str, Question]:
     for key, (text, _weight) in FRAUD_SIGNALS.items():
         questions[key] = Noul(instructions=text)
     return questions
+
+
+# Second level of a hierarchical classification: asked only when the first pass
+# says "other", so the common case stays a single call.
+OTHER_SUBTYPES: dict[str, str] = {
+    "personal_property": "Personal belongings such as a phone, jewelry or luggage were lost, damaged or stolen away from a vehicle or insured building",
+    "identity_theft": "Someone used the claimant's identity, accounts or credit fraudulently",
+    "workmanship_dispute": "A complaint about poor work by a contractor, repairer or builder",
+    "tenant_damage": "Damage or mess left by a tenant, or a landlord-tenant dispute",
+    "not_enough_information": "The narrative does not say what was lost or damaged, or how it happened",
+}
+
+
+def build_other_questions() -> dict[str, Question]:
+    return {
+        "other_subtype": Choice(
+            instructions="The claim in `narrative` fits none of the standard auto or property loss types. What kind of request is it?",
+            criteria=OTHER_SUBTYPES,
+        ),
+    }

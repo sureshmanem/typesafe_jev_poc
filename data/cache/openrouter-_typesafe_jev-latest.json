@@ -4048,5 +4048,149 @@
   },
   "id": "gen-dec-1790293492-Sjan8sguWALN49KekIca",
   "provider": "TypeSafe"
+ },
+ "L-045#other": {
+  "model": "typesafe/jev-1.13-20260917",
+  "answers": {
+   "other_subtype": {
+    "type": "choice",
+    "choice": "not_enough_information",
+    "probabilities": {
+     "identity_theft": 0,
+     "tenant_damage": 0,
+     "not_enough_information": 0.99,
+     "personal_property": 0.01,
+     "workmanship_dispute": 0
+    },
+    "confidence": 0.98
+   }
+  },
+  "usage": {
+   "input_tokens": 507,
+   "output_tokens": 68,
+   "cost": 2.1294e-05
+  },
+  "id": "gen-dec-1790293779-IQwYhVFMmzSR1E77oiDL",
+  "provider": "TypeSafe"
+ },
+ "L-046#other": {
+  "model": "typesafe/jev-1.13-20260917",
+  "answers": {
+   "other_subtype": {
+    "type": "choice",
+    "choice": "personal_property",
+    "probabilities": {
+     "tenant_damage": 0,
+     "workmanship_dispute": 0,
+     "not_enough_information": 0,
+     "identity_theft": 0,
+     "personal_property": 1
+    },
+    "confidence": 0.99
+   }
+  },
+  "usage": {
+   "input_tokens": 496,
+   "output_tokens": 66,
+   "cost": 2.0832e-05
+  },
+  "id": "gen-dec-1790293779-jOIeS5ZtGsFQqcoNDFKP",
+  "provider": "TypeSafe"
+ },
+ "L-047#other": {
+  "model": "typesafe/jev-1.13-20260917",
+  "answers": {
+   "other_subtype": {
+    "type": "choice",
+    "choice": "not_enough_information",
+    "probabilities": {
+     "identity_theft": 0,
+     "personal_property": 0,
+     "workmanship_dispute": 0,
+     "not_enough_information": 1,
+     "tenant_damage": 0
+    },
+    "confidence": 1
+   }
+  },
+  "usage": {
+   "input_tokens": 503,
+   "output_tokens": 68,
+   "cost": 2.1126e-05
+  },
+  "id": "gen-dec-1790293779-NOOFhP5I7Jz1BBeJk7Y8",
+  "provider": "TypeSafe"
+ },
+ "L-048#other": {
+  "model": "typesafe/jev-1.13-20260917",
+  "answers": {
+   "other_subtype": {
+    "type": "choice",
+    "choice": "identity_theft",
+    "probabilities": {
+     "identity_theft": 1,
+     "not_enough_information": 0,
+     "tenant_damage": 0,
+     "workmanship_dispute": 0,
+     "personal_property": 0
+    },
+    "confidence": 1
+   }
+  },
+  "usage": {
+   "input_tokens": 498,
+   "output_tokens": 67,
+   "cost": 2.0916e-05
+  },
+  "id": "gen-dec-1790293779-8VEqXFQy86tyiofmHRdt",
+  "provider": "TypeSafe"
+ },
+ "L-049#other": {
+  "model": "typesafe/jev-1.13-20260917",
+  "answers": {
+   "other_subtype": {
+    "type": "choice",
+    "choice": "workmanship_dispute",
+    "probabilities": {
+     "not_enough_information": 0,
+     "identity_theft": 0,
+     "tenant_damage": 0,
+     "workmanship_dispute": 1,
+     "personal_property": 0
+    },
+    "confidence": 1
+   }
+  },
+  "usage": {
+   "input_tokens": 503,
+   "output_tokens": 69,
+   "cost": 2.1126e-05
+  },
+  "id": "gen-dec-1790293779-kTNnnX5q3gLahUfhUXIs",
+  "provider": "TypeSafe"
+ },
+ "L-050#other": {
+  "model": "typesafe/jev-1.13-20260917",
+  "answers": {
+   "other_subtype": {
+    "type": "choice",
+    "choice": "tenant_damage",
+    "probabilities": {
+     "tenant_damage": 0.99,
+     "identity_theft": 0,
+     "not_enough_information": 0.01,
+     "workmanship_dispute": 0,
+     "personal_property": 0
+    },
+    "confidence": 0.99
+   }
+  },
+  "usage": {
+   "input_tokens": 496,
+   "output_tokens": 66,
+   "cost": 2.0832e-05
+  },
+  "id": "gen-dec-1790293779-dxA4OwXEJCjYmp4lbloQ",
+  "provider": "TypeSafe"
  }
 }

@@ -960,7 +960,8 @@
    "route": "human_triage",
    "claim_type": "other",
    "injury": false,
-   "fraud": false
+   "fraud": false,
+   "other_subtype": "not_enough_information"
   }
  },
  {
@@ -982,7 +983,8 @@
    "route": "human_triage",
    "claim_type": "other",
    "injury": false,
-   "fraud": false
+   "fraud": false,
+   "other_subtype": "personal_property"
   }
  },
  {
@@ -1003,7 +1005,8 @@
    "route": "human_triage",
    "claim_type": "other",
    "injury": false,
-   "fraud": false
+   "fraud": false,
+   "other_subtype": "not_enough_information"
   }
  },
  {
@@ -1025,7 +1028,8 @@
    "route": "human_triage",
    "claim_type": "other",
    "injury": false,
-   "fraud": false
+   "fraud": false,
+   "other_subtype": "identity_theft"
   }
  },
  {
@@ -1047,7 +1051,8 @@
    "route": "human_triage",
    "claim_type": "other",
    "injury": false,
-   "fraud": false
+   "fraud": false,
+   "other_subtype": "workmanship_dispute"
   }
  },
  {
@@ -1069,7 +1074,8 @@
    "route": "human_triage",
    "claim_type": "other",
    "injury": false,
-   "fraud": false
+   "fraud": false,
+   "other_subtype": "tenant_damage"
   }
  }
 ]
