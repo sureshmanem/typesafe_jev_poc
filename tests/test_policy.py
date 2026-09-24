@@ -121,3 +121,15 @@ def test_fast_track_blocked_by_amount():
 
 def test_distressed_claimant_is_prioritised():
     assert decide(claim(), response(claimant_distress=score(1.8, 0.7, levels=3))).priority
+
+
+def test_confident_other_goes_to_a_human():
+    d = decide(claim(), response(claim_type=choice({"other": 0.99, "auto_collision": 0.01}, 0.99)))
+    assert d.route is Route.HUMAN_TRIAGE
+    assert "fits no known type" in d.reasons[0]
+
+
+def test_fraud_still_beats_other():
+    r = response(claim_type=choice({"other": 0.99, "auto_collision": 0.01}, 0.99),
+                 fraud_payment_pressure=noul(0.95), fraud_vague_details=noul(0.95), fraud_inconsistent_story=noul(0.95))
+    assert decide(claim(), r).route is Route.SIU_REVIEW

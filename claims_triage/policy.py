@@ -129,6 +129,11 @@ def decide(claim: dict[str, Any], r: ClaimTriageResponse) -> Decision:
         flags = [k.removeprefix("fraud_") for k in FRAUD_SIGNALS if getattr(r, k).noul >= 0.5]
         return done(Route.SIU_REVIEW, f"fraud score {fraud:.2f}", *flags, *rules)
 
+    # Confidence says how sure Jev is of its label, not how clear the claim is:
+    # a confident "other" means "I'm sure this fits none of the types".
+    if ctype.choice == "other":
+        return done(Route.HUMAN_TRIAGE, f"claim fits no known type (other, confidence {ctype.confidence:.2f})")
+
     if coverage < MIN_COVERAGE:
         return done(
             Route.COVERAGE_REVIEW,
@@ -163,8 +168,6 @@ def decide(claim: dict[str, Any], r: ClaimTriageResponse) -> Decision:
         blockers.append(f"fraud score {fraud:.2f}")
     if amount > FAST_TRACK_MAX_AMOUNT:
         blockers.append(f"amount ${amount:,} > ${FAST_TRACK_MAX_AMOUNT:,}")
-    if ctype.choice == "other":
-        blockers.append("unusual claim type")
 
     if not blockers:
         return done(Route.FAST_TRACK, "minor, covered, low risk, clear read")

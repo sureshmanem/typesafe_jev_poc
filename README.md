@@ -110,7 +110,7 @@ A live run through OpenRouter on 2026-09-24 against `data/claims.json`:
 | C-1006 | SENIOR ADJ.     | liability (1.00)          | 0.9 | 0.28 | injury p=0.99; third-party liability                    |
 | C-1007 | COVERAGE REV.   | property_water (0.99)     | 1.6 | 0.12 | water loss on an auto-only policy (p=0.07)              |
 | C-1008 | BELOW DEDUCT.   | auto_comprehensive (1.00) | 0.0 | 0.09 | $180 ≤ $250 deductible                                  |
-| C-1009 | COVERAGE REV.   | other (1.00)              | 0.3 | 0.21 | coverage p=0.26 (see "Known gap")                       |
+| C-1009 | HUMAN TRIAGE    | other (1.00)              | 0.3 | 0.21 | fits no known type (see "Confident 'other'" below)      |
 | C-1010 | SIU (FRAUD)     | auto_collision (1.00)     | 0.3 | 0.52 | inconsistent story, vague details, pre-existing damage  |
 
 The batch made 10 calls, one per claim with all 9 questions. Latency was
@@ -122,11 +122,11 @@ What stood out compared with the offline simulator:
   was unsure on C-1008 and C-1009.
 - C-1010 (changing story plus earlier damage) went to fraud review with real Jev.
   The simulator missed it by a hair.
-- **Known gap:** C-1009 ("something happened with my stuff") was confidently
-  labelled `other`. Confidence measures how sure the model is of its answer,
-  not how clear the claim is. So a confident `other` gets past the
-  low-confidence check and lands in coverage review, when it should go to a
-  person. Fix: send `claim_type == "other"` to `HUMAN_TRIAGE` in `policy.py`.
+- **Confident "other":** C-1009 ("something happened with my stuff") was
+  labelled `other` with confidence 1.00. Confidence measures how sure the model
+  is of its answer, not how clear the claim is. So the first version let it
+  through to coverage review. `policy.py` now sends any `other` claim to
+  `HUMAN_TRIAGE`. Fraud review still takes priority.
 
 ## Troubleshooting
 
@@ -154,7 +154,7 @@ What stood out compared with the offline simulator:
 
 ## Next steps
 
-1. Close the known gap: send `other` claims to a person.
+1. ~~Send `other` claims to a person.~~ Done.
 2. Label about 200 real historical claims and tune the thresholds in `policy.py` on them.
    Jev's answers are mostly 0.98–1.00 confident, so use the full `probabilities`,
    not just `confidence`, when setting cut-offs.
