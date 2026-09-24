@@ -45,20 +45,28 @@ def backend() -> str:
     return "offline"
 
 
+def model_id() -> str:
+    """The model id sent with each request (TYPESAFE_DEFAULT_MODEL overrides)."""
+    default = OPENROUTER_MODEL if backend() == "openrouter" else "jev-latest"
+    return _env("TYPESAFE_DEFAULT_MODEL") or default
+
+
 def make_client() -> AsyncTypeSafeClient:
     match backend():
         case "typesafe":
-            return AsyncTypeSafeClient()
+            return AsyncTypeSafeClient(model=model_id())
         case "openrouter":
             # OpenRouter serves the TypeSafe API shape, so the same SDK works
             # with a different base URL, key and model id.
             return AsyncTypeSafeClient(
                 api_key=_env("OPENROUTER_API_KEY"),
                 base_url=OPENROUTER_BASE_URL,
-                model=_env("TYPESAFE_DEFAULT_MODEL") or OPENROUTER_MODEL,
+                model=model_id(),
             )
         case _:
-            return AsyncTypeSafeClient(api_key="sk-offline-simulator", transport=simulator.transport())
+            return AsyncTypeSafeClient(
+                api_key="sk-offline-simulator", model=model_id(), transport=simulator.transport()
+            )
 
 
 async def triage_one(client: AsyncTypeSafeClient, claim: dict[str, Any]) -> Result:

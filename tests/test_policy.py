@@ -2,12 +2,11 @@
 
 import copy
 
-import httpx2
 import pytest
 
 from claims_triage.policy import Route, decide, fraud_score, rule_signals
 from claims_triage.questions import FRAUD_SIGNALS
-from claims_triage.response import ClaimTriageResponse
+from claims_triage.response import ClaimTriageResponse, response_from_json
 
 BASE_CLAIM = {
     "id": "T-1",
@@ -44,8 +43,7 @@ def response(**overrides) -> ClaimTriageResponse:
     }
     answers.update(overrides)
     payload = {"model": "test", "answers": answers, "usage": {"input_tokens": 1, "output_tokens": 0}}
-    http = httpx2.Response(200, json=payload, request=httpx2.Request("POST", "https://test/v1/systemone"))
-    return ClaimTriageResponse._decode(http)
+    return response_from_json(payload)
 
 
 def claim(**overrides) -> dict:

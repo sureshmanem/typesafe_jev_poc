@@ -16,18 +16,27 @@ from typing import Any
 from .questions import FRAUD_SIGNALS
 from .response import ClaimTriageResponse
 
-# Thresholds. Tune these against labelled historical claims before production.
-MIN_TYPE_CONFIDENCE = 0.4        # below this Jev doesn't know what the claim is
-FAST_TRACK_TYPE_CONFIDENCE = 0.7  # auto-paying money needs a much clearer read
-FAST_TRACK_SEVERITY_CONFIDENCE = 0.6
-FAST_TRACK_MAX_SEVERITY = 0.8     # score is 0..3; below ~1 means "minor"
-FAST_TRACK_MAX_AMOUNT = 2_500
-FAST_TRACK_MAX_FRAUD = 0.2
-SIU_FRAUD_THRESHOLD = 0.5
-MIN_COVERAGE = 0.3
-SENIOR_SEVERITY = 2.0             # "major" or worse
-INJURY_THRESHOLD = 0.5
-PRIORITY_DISTRESS = 1.5           # between "anxious" and "highly distressed"
+
+@dataclass(frozen=True)
+class Thresholds:
+    """Routing cut-offs. `evaluate.py` sweeps these against labelled claims."""
+
+    min_type_confidence: float = 0.4          # below this Jev doesn't know what the claim is
+    fast_track_type_confidence: float = 0.7   # auto-paying money needs a much clearer read
+    fast_track_severity_confidence: float = 0.6
+    fast_track_max_severity: float = 1.0      # score is 0..3; tuned 0.8 -> 1.0 on labelled set
+    fast_track_max_amount: int = 2_500
+    fast_track_max_fraud: float = 0.2
+    fast_track_max_injury: float = 0.2
+    fast_track_min_coverage: float = 0.8
+    siu_fraud: float = 0.4                    # tuned 0.5 -> 0.4: 0.5 missed 2/7 fraud cases
+    min_coverage: float = 0.3
+    senior_severity: float = 2.0              # "major" or worse
+    injury: float = 0.5
+    priority_distress: float = 1.5            # between "anxious" and "highly distressed"
+
+
+DEFAULT_THRESHOLDS = Thresholds()
 
 NEW_POLICY_DAYS = 30
 LATE_REPORT_DAYS = 30
@@ -94,7 +103,7 @@ def fraud_score(r: ClaimTriageResponse, rules: dict[str, float]) -> float:
     return round(1 - keep, 3)
 
 
-def decide(claim: dict[str, Any], r: ClaimTriageResponse) -> Decision:
+def decide(claim: dict[str, Any], r: ClaimTriageResponse, t: Thresholds = DEFAULT_THRESHOLDS) -> Decision:
     ctype = r.claim_type
     severity = r.severity
     injury = r.injury_reported.noul
@@ -112,12 +121,12 @@ def decide(claim: dict[str, Any], r: ClaimTriageResponse) -> Decision:
             type_confidence=round(ctype.confidence, 3),
             severity=round(severity.score, 2),
             fraud_score=fraud,
-            priority=r.claimant_distress.score >= PRIORITY_DISTRESS,
+            priority=r.claimant_distress.score >= t.priority_distress,
             reasons=list(reasons),
         )
 
     # Checked in order of how costly a wrong decision would be.
-    if ctype.confidence < MIN_TYPE_CONFIDENCE:
+    if ctype.confidence < t.min_type_confidence:
         top = sorted(ctype.probabilities.items(), key=lambda kv: -kv[1])[:2]
         return done(
             Route.HUMAN_TRIAGE,
@@ -125,7 +134,7 @@ def decide(claim: dict[str, Any], r: ClaimTriageResponse) -> Decision:
             + " vs ".join(f"{k} {v:.0%}" for k, v in top),
         )
 
-    if fraud >= SIU_FRAUD_THRESHOLD:
+    if fraud >= t.siu_fraud:
         flags = [k.removeprefix("fraud_") for k in FRAUD_SIGNALS if getattr(r, k).noul >= 0.5]
         return done(Route.SIU_REVIEW, f"fraud score {fraud:.2f}", *flags, *rules)
 
@@ -134,7 +143,7 @@ def decide(claim: dict[str, Any], r: ClaimTriageResponse) -> Decision:
     if ctype.choice == "other":
         return done(Route.HUMAN_TRIAGE, f"claim fits no known type (other, confidence {ctype.confidence:.2f})")
 
-    if coverage < MIN_COVERAGE:
+    if coverage < t.min_coverage:
         return done(
             Route.COVERAGE_REVIEW,
             f"loss may not match policy coverages (p={coverage:.2f})",
@@ -144,9 +153,9 @@ def decide(claim: dict[str, Any], r: ClaimTriageResponse) -> Decision:
         return done(Route.BELOW_DEDUCTIBLE, f"claimed ${amount:,} <= deductible ${deductible:,}")
 
     senior = []
-    if injury >= INJURY_THRESHOLD:
+    if injury >= t.injury:
         senior.append(f"injury reported (p={injury:.2f})")
-    if severity.score >= SENIOR_SEVERITY:
+    if severity.score >= t.senior_severity:
         senior.append(f"severity {severity.score:.2f} ({severity.legend[round(severity.score)].split(':')[0]})")
     if ctype.choice == "liability":
         senior.append("third-party liability")
@@ -154,20 +163,20 @@ def decide(claim: dict[str, Any], r: ClaimTriageResponse) -> Decision:
         return done(Route.SENIOR_ADJUSTER, *senior)
 
     blockers = []
-    if ctype.confidence < FAST_TRACK_TYPE_CONFIDENCE:
-        blockers.append(f"type confidence {ctype.confidence:.2f} < {FAST_TRACK_TYPE_CONFIDENCE}")
-    if severity.score > FAST_TRACK_MAX_SEVERITY:
-        blockers.append(f"severity {severity.score:.2f} > {FAST_TRACK_MAX_SEVERITY}")
-    if severity.confidence < FAST_TRACK_SEVERITY_CONFIDENCE:
+    if ctype.confidence < t.fast_track_type_confidence:
+        blockers.append(f"type confidence {ctype.confidence:.2f} < {t.fast_track_type_confidence}")
+    if severity.score > t.fast_track_max_severity:
+        blockers.append(f"severity {severity.score:.2f} > {t.fast_track_max_severity}")
+    if severity.confidence < t.fast_track_severity_confidence:
         blockers.append(f"severity confidence {severity.confidence:.2f}")
-    if injury >= 0.2:
+    if injury >= t.fast_track_max_injury:
         blockers.append(f"possible injury (p={injury:.2f})")
-    if coverage < 0.8:
+    if coverage < t.fast_track_min_coverage:
         blockers.append(f"coverage not certain (p={coverage:.2f})")
-    if fraud >= FAST_TRACK_MAX_FRAUD:
+    if fraud >= t.fast_track_max_fraud:
         blockers.append(f"fraud score {fraud:.2f}")
-    if amount > FAST_TRACK_MAX_AMOUNT:
-        blockers.append(f"amount ${amount:,} > ${FAST_TRACK_MAX_AMOUNT:,}")
+    if amount > t.fast_track_max_amount:
+        blockers.append(f"amount ${amount:,} > ${t.fast_track_max_amount:,}")
 
     if not blockers:
         return done(Route.FAST_TRACK, "minor, covered, low risk, clear read")

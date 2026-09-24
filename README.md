@@ -128,6 +128,49 @@ What stood out compared with the offline simulator:
   through to coverage review. `policy.py` now sends any `other` claim to
   `HUMAN_TRIAGE`. Fraud review still takes priority.
 
+## Evaluation and threshold tuning
+
+`data/labelled_claims.json` holds 50 claims, each labelled with its correct
+route, claim type, injury and fraud. **They were written by hand for this POC,
+not taken from real claims history**, so treat the numbers as a demo of the
+method, not a benchmark.
+
+```bash
+.venv/bin/python -m claims_triage.evaluate            # score the current thresholds
+.venv/bin/python -m claims_triage.evaluate --sweep    # sweep each threshold, suggest values
+.venv/bin/python -m claims_triage.evaluate --refresh  # re-query Jev instead of using the cache
+```
+
+Jev is called once per claim, and the raw answers are cached in `data/cache/`
+(the cache is committed). All routing is plain code over those answers, so the
+sweep re-runs the policy offline, instantly and for free. Errors are weighted:
+fast-tracking a claim that needed a person, missing fraud, or sending a serious
+claim down a junior path counts 5×.
+
+Results on `~typesafe/jev-latest` via OpenRouter:
+
+| Measure            | Before tuning | After tuning |
+| ------------------ | ------------: | -----------: |
+| claim_type         | 100% (50/50)  | 100%         |
+| injury Noul        | precision 1.00, recall 1.00 | same |
+| fraud score        | recall 0.71 @0.5 (AUC 1.00) | recall 1.00 @0.4 |
+| route accuracy     | 90%           | **98%**      |
+| costly errors      | 2 (missed fraud) | **0**     |
+
+Two thresholds were changed based on the sweep:
+
+- `siu_fraud` 0.5 → 0.4. The fraud score ranked every fraud case above every
+  clean one (AUC 1.00), but the cut-off was too high. Two fraud claims that also
+  had injury or major damage went to a senior adjuster instead of SIU.
+- `fast_track_max_severity` 0.8 → 1.0. Jev scores genuinely minor losses (a
+  broken side window, a small leak under the sink) at about 0.9, which blocked
+  fast-track.
+
+The one remaining miss (L-004, cracked windshield, severity confidence 0.54)
+goes to a standard adjuster. That's a safe mistake. The thresholds were tuned on
+the same 50 claims they are scored on, so confirm on held-out data before
+trusting them.
+
 ## Troubleshooting
 
 | Symptom                                      | Likely cause / fix                                                              |
@@ -147,17 +190,19 @@ What stood out compared with the offline simulator:
 | `claims_triage/policy.py`    | Deterministic routing, fraud scoring and date checks |
 | `claims_triage/pipeline.py`  | Picks the backend (TypeSafe, OpenRouter or offline), runs claims concurrently, measures latency |
 | `claims_triage/__main__.py`  | Command-line tool and `.env` loading |
+| `claims_triage/evaluate.py`  | Accuracy report, confusion matrix, threshold sweep over cached answers |
 | `claims_triage/simulator.py` | Offline copy of `POST /v1/systemone` |
 | `data/claims.json`           | 10 sample claims chosen to cover every route |
-| `tests/`                     | Policy unit tests + an end-to-end test through the SDK |
+| `data/labelled_claims.json`  | 50 hand-labelled claims for evaluation |
+| `data/cache/`                | Cached Jev answers per backend and model |
+| `tests/`                     | Policy, evaluation and end-to-end tests (always offline) |
 | `.env.example`               | Template for `.env` (API keys, optional model version) |
 
 ## Next steps
 
 1. ~~Send `other` claims to a person.~~ Done.
-2. Label about 200 real historical claims and tune the thresholds in `policy.py` on them.
-   Jev's answers are mostly 0.98–1.00 confident, so use the full `probabilities`,
-   not just `confidence`, when setting cut-offs.
+2. ~~Build an evaluation harness and tune thresholds.~~ Done on 50 synthetic
+   labelled claims. Before production, swap in real labelled claims and keep a held-out split.
 3. Add a System Two step: for SIU and SENIOR routes only, have an LLM draft the adjuster
    briefing. Jev handles the cheap decision on every claim, and the LLM only runs on the few that need it.
 4. Split `other` into sub-types with a second, hierarchical classification question.
