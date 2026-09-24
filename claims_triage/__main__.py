@@ -11,8 +11,10 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
+import anthropic
 from typesafe_sdk import TypeSafeAPIError
 
+from .briefing import Briefing, claude_backend, claude_model, needs_briefing, write_briefings
 from .pipeline import PRICE_PER_MTOK, Result, backend, triage_all
 from .questions import build_questions
 
@@ -95,12 +97,31 @@ def print_summary(results: list[Result]) -> None:
     print("routes: " + ", ".join(f"{ROUTE_LABEL[k]}={v}" for k, v in Counter(r.decision.route.value for r in results).most_common()))
 
 
+def print_briefings(results: list[Result], briefings: dict[str, Briefing]) -> None:
+    flagged = needs_briefing(results)
+    print(f"\n── System Two: {claude_model()} briefings for {len(flagged)} of {len(results)} claims ──")
+    if not flagged:
+        print("no SIU or senior-adjuster claims; nothing to brief")
+        return
+    for r in flagged:
+        b = briefings[r.claim["id"]]
+        print(f"\n### {b.claim_id} → {ROUTE_LABEL[r.decision.route.value]}\n")
+        print(b.text)
+    jev_tokens = sum(r.response.usage.input_tokens or 0 for r in results)
+    claude_cost = sum(b.cost for b in briefings.values())
+    print(f"\ncost: Jev ${jev_tokens / 1e6 * PRICE_PER_MTOK:.6f} for {len(results)} decisions; "
+          f"Claude ~${claude_cost:.4f} for {len(briefings)} briefings "
+          f"({sum(b.output_tokens for b in briefings.values()):,} output tokens)")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Triage insurance claims with Jev (TypeSafe System One)")
     parser.add_argument("--claims", type=Path, default=DEFAULT_CLAIMS)
     parser.add_argument("--explain", metavar="CLAIM_ID", help="show the raw request, answers and decision for one claim")
     parser.add_argument("--text", help="triage a single ad-hoc claim narrative")
     parser.add_argument("--json", action="store_true", help="print decisions as JSON")
+    parser.add_argument("--briefings", action="store_true",
+                        help="have Claude draft adjuster briefings for SIU and senior-adjuster claims")
     args = parser.parse_args()
     load_dotenv()
 
@@ -121,13 +142,29 @@ def main() -> None:
     except TypeSafeAPIError as error:
         raise SystemExit(f"TypeSafe API error {error.status} (request {error.request_id}): {error}")
 
+    briefings: dict[str, Briefing] = {}
+    if args.briefings:
+        if claude_backend() is None:
+            raise SystemExit("--briefings needs ANTHROPIC_API_KEY or OPENROUTER_API_KEY")
+        try:
+            briefings = {b.claim_id: b for b in asyncio.run(write_briefings(results))}
+        except anthropic.APIError as error:
+            raise SystemExit(f"Claude API error: {error}")
+
     if args.json:
-        print(json.dumps([{**r.decision.__dict__, "route": r.decision.route.value} for r in results], indent=2))
-    elif args.explain or args.text:
+        rows = [{**r.decision.__dict__, "route": r.decision.route.value} for r in results]
+        for row in rows:
+            if row["claim_id"] in briefings:
+                row["briefing"] = briefings[row["claim_id"]].text
+        print(json.dumps(rows, indent=2))
+        return
+    if args.explain or args.text:
         print_explain(results[0])
     else:
         print_table(results)
         print_summary(results)
+    if args.briefings:
+        print_briefings(results, briefings)
 
 
 if __name__ == "__main__":

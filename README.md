@@ -42,6 +42,9 @@ policy.py (plain, testable code)
           ▼
 FAST_TRACK | BELOW_DEDUCTIBLE | STANDARD_ADJUSTER | SENIOR_ADJUSTER
 COVERAGE_REVIEW | SIU_REVIEW | HUMAN_TRIAGE   (+ priority flag, + reasons)
+          │
+          ▼  only SIU_REVIEW and SENIOR_ADJUSTER (--briefings)
+briefing.py: System Two, Claude Opus 5 drafts the adjuster briefing
 ```
 
 The main pattern: **Jev reports what it sees and how sure it is; your code
@@ -72,6 +75,15 @@ The POC picks a backend from the environment, or from `.env` at the repo root.
 
 Optionally, set `TYPESAFE_DEFAULT_MODEL` to pin a specific model version.
 
+For **Claude briefings** (`--briefings`), the POC uses the official Anthropic SDK:
+
+| Set in `.env`        | Claude backend                                         | Model                     |
+| -------------------- | ------------------------------------------------------ | ------------------------- |
+| `ANTHROPIC_API_KEY`  | Anthropic API (direct, used if both keys are set)      | `claude-opus-5`           |
+| `OPENROUTER_API_KEY` | OpenRouter's Anthropic-compatible `/v1/messages`        | `anthropic/claude-opus-5` |
+
+A single OpenRouter key covers both Jev and Claude. Set `CLAUDE_MODEL` to use a different model.
+
 The OpenRouter backend only changes `base_url`, the key and the model id. The
 SDK, the request and the response are the same, because OpenRouter serves the
 TypeSafe API shape.
@@ -89,6 +101,7 @@ the API and test the routing code, not to judge accuracy.
 .venv/bin/python -m claims_triage --explain C-1003       # exact request sent, Jev's answers, decision
 .venv/bin/python -m claims_triage --text "A tree fell on my parked car"   # your own narrative
 .venv/bin/python -m claims_triage --json                 # decisions as JSON
+.venv/bin/python -m claims_triage --briefings            # + Claude briefings for SIU/senior claims
 .venv/bin/python -m claims_triage --claims my_claims.json  # your own claims file (same shape)
 .venv/bin/python -m pytest                               # tests (always offline, no key needed)
 ```
@@ -127,6 +140,38 @@ What stood out compared with the offline simulator:
   is of its answer, not how clear the claim is. So the first version let it
   through to coverage review. `policy.py` now sends any `other` claim to
   `HUMAN_TRIAGE`. Fraud review still takes priority.
+
+## System Two: adjuster briefings
+
+Jev is a System One model: fast and cheap, with a typed decision on every claim.
+It can't write prose. With `--briefings`, claims routed to **SIU** or a **senior
+adjuster** get a short Markdown briefing from Claude Opus 5, written from the
+claim record, Jev's signals and the routing reasons. The sections are Summary,
+Key facts, Signals to verify, First steps and Questions for the claimant. The
+system prompt tells Claude to present Jev's outputs as signals to verify, not
+findings, to say when information is missing, and to stay neutral on fraud cases.
+
+On the 10 sample claims (live, via OpenRouter):
+
+|                  | Jev (System One)       | Claude Opus 5 (System Two) |
+| ---------------- | ---------------------- | -------------------------- |
+| Claims handled   | 10 (all)               | 5 (SIU + senior only)      |
+| Latency          | ~340 ms per claim      | ~11 s for 5, run in parallel |
+| Cost             | $0.00037 total         | ~$0.11 total (~$0.02 each) |
+| Output           | typed answers          | Markdown briefing          |
+
+An excerpt from the C-1010 briefing:
+
+> **Signals to verify**
+> - Narrative hints part of the damage pre-dates this incident (p 0.97).
+> - Account of events contradicts itself or changes partway through (p 0.90).
+>
+> **Questions for the claimant**
+> 1. Were you struck by another vehicle, or did you back into it?
+
+Briefings are drafts for a person to read. Claude sometimes infers beyond the
+record (for example, it called C-1002's passenger "third-party"), so adjusters
+should check them against the file.
 
 ## Evaluation and threshold tuning
 
@@ -190,6 +235,7 @@ trusting them.
 | `claims_triage/policy.py`    | Deterministic routing, fraud scoring and date checks |
 | `claims_triage/pipeline.py`  | Picks the backend (TypeSafe, OpenRouter or offline), runs claims concurrently, measures latency |
 | `claims_triage/__main__.py`  | Command-line tool and `.env` loading |
+| `claims_triage/briefing.py`  | System Two: Claude adjuster briefings for SIU and senior claims |
 | `claims_triage/evaluate.py`  | Accuracy report, confusion matrix, threshold sweep over cached answers |
 | `claims_triage/simulator.py` | Offline copy of `POST /v1/systemone` |
 | `data/claims.json`           | 10 sample claims chosen to cover every route |
@@ -203,8 +249,7 @@ trusting them.
 1. ~~Send `other` claims to a person.~~ Done.
 2. ~~Build an evaluation harness and tune thresholds.~~ Done on 50 synthetic
    labelled claims. Before production, swap in real labelled claims and keep a held-out split.
-3. Add a System Two step: for SIU and SENIOR routes only, have an LLM draft the adjuster
-   briefing. Jev handles the cheap decision on every claim, and the LLM only runs on the few that need it.
+3. ~~Add a System Two step (Claude briefings for SIU and senior routes).~~ Done.
 4. Split `other` into sub-types with a second, hierarchical classification question.
 
 Docs: https://docs.typesafe.ai (API: `/api`, patterns: `/patterns/confidence-routing`).

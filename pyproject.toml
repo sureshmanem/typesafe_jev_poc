@@ -3,7 +3,7 @@ name = "jev-claims-triage-poc"
 version = "0.1.0"
 description = "Proof of concept: insurance claim (FNOL) triage with TypeSafe AI's Jev System One model"
 requires-python = ">=3.10"
-dependencies = ["typesafe-sdk>=0.7"]
+dependencies = ["typesafe-sdk>=0.7", "anthropic>=1.8"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
