@@ -1,0 +1,72 @@
+[
+  {
+    "id": "C-1001",
+    "narrative": "Backing out of a parking spot at the grocery store I scraped the side of a concrete pillar. Just a scratch and a small scuff on the rear door, car drives fine. No rush, just reporting it.",
+    "claimed_amount": 900,
+    "incident_date": "2026-09-10", "reported_date": "2026-09-11",
+    "policy": {"start_date": "2023-04-01", "deductible": 250, "coverages": ["collision", "comprehensive (theft, vandalism, glass)"]}
+  },
+  {
+    "id": "C-1002",
+    "narrative": "I was rear-ended at a red light. The other driver was going fast. Airbags went off, the car is totaled. My passenger went to the hospital by ambulance with neck pain and whiplash. I'm really worried.",
+    "claimed_amount": 24000,
+    "incident_date": "2026-09-14", "reported_date": "2026-09-14",
+    "policy": {"start_date": "2021-08-15", "deductible": 500, "coverages": ["collision", "comprehensive (theft, vandalism, glass)", "medical payments"]}
+  },
+  {
+    "id": "C-1003",
+    "narrative": "Somebody broke into my car overnight, smashed window and my laptop bag was stolen. I don't remember exactly where I parked, somewhere downtown. I need the money in cash today, no need to send anyone to inspect.",
+    "claimed_amount": 3800,
+    "incident_date": "2026-09-18", "reported_date": "2026-09-18",
+    "policy": {"start_date": "2026-09-05", "deductible": 500, "coverages": ["collision", "comprehensive (theft, vandalism, glass)"]}
+  },
+  {
+    "id": "C-1004",
+    "narrative": "A pipe burst under the upstairs bathroom and water came through the kitchen ceiling. The drywall and carpet are soaked and will need to be replaced. Please send someone, I'm stressed about mold.",
+    "claimed_amount": 7200,
+    "incident_date": "2026-09-12", "reported_date": "2026-09-13",
+    "policy": {"start_date": "2019-02-01", "deductible": 1000, "coverages": ["fire", "water damage", "personal liability"]}
+  },
+  {
+    "id": "C-1005",
+    "narrative": "Electrical fire started in the garage and spread. The whole house is burned down and uninhabitable. We are staying at a motel with the kids and have nowhere to live. Terrified.",
+    "claimed_amount": 410000,
+    "incident_date": "2026-09-19", "reported_date": "2026-09-19",
+    "policy": {"start_date": "2015-06-30", "deductible": 2500, "coverages": ["fire", "water damage", "personal liability"]}
+  },
+  {
+    "id": "C-1006",
+    "narrative": "My neighbor's kid slipped on our icy steps and broke her wrist. Their lawyer sent a letter saying they will sue us for the medical bills.",
+    "claimed_amount": 15000,
+    "incident_date": "2026-02-02", "reported_date": "2026-09-20",
+    "policy": {"start_date": "2020-10-10", "deductible": 1000, "coverages": ["fire", "water damage", "personal liability"]}
+  },
+  {
+    "id": "C-1007",
+    "narrative": "The basement flooded after the storm and the sump pump failed, water everywhere.",
+    "claimed_amount": 5600,
+    "incident_date": "2026-09-15", "reported_date": "2026-09-16",
+    "policy": {"start_date": "2022-01-01", "deductible": 500, "coverages": ["collision", "comprehensive (theft, vandalism, glass)"]}
+  },
+  {
+    "id": "C-1008",
+    "narrative": "Small chip in the windshield from a rock on the highway. Minor, cosmetic only.",
+    "claimed_amount": 180,
+    "incident_date": "2026-09-17", "reported_date": "2026-09-17",
+    "policy": {"start_date": "2022-05-05", "deductible": 250, "coverages": ["collision", "comprehensive (theft, vandalism, glass)"]}
+  },
+  {
+    "id": "C-1009",
+    "narrative": "Something happened with my stuff last week, not really sure how to describe it. Can someone call me back.",
+    "claimed_amount": 1200,
+    "incident_date": "2026-09-15", "reported_date": "2026-09-21",
+    "policy": {"start_date": "2021-03-03", "deductible": 500, "coverages": ["fire", "water damage", "personal liability"]}
+  },
+  {
+    "id": "C-1010",
+    "narrative": "Another car hit the front bumper at an intersection. Actually, or maybe I backed into it, not sure if it was their fault. The bumper already had a crack before this.",
+    "claimed_amount": 2100,
+    "incident_date": "2026-09-08", "reported_date": "2026-09-09",
+    "policy": {"start_date": "2024-11-11", "deductible": 500, "coverages": ["collision", "comprehensive (theft, vandalism, glass)"]}
+  }
+]

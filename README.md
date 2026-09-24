@@ -1,0 +1,165 @@
+# Jev POC: insurance claim triage with a System One model
+
+A proof of concept for learning how TypeSafe AI's **Jev** works by building
+something real with it: triaging insurance claims when they are first reported
+(first notice of loss, FNOL).
+
+## What Jev is (in one paragraph)
+
+Jev is a non-autoregressive "System One" model. You don't prompt it for text.
+You send it a `state` (text or JSON) and a map of **typed questions**. It answers
+all of them in **one parallel pass** (70–500 ms). Each answer is a typed value
+with a probability distribution, so it can't come back malformed. There are three
+primitives:
+
+| Primitive | Asks                           | Returns                                     |
+| --------- | ------------------------------ | ------------------------------------------- |
+| `Choice`  | pick one of N options          | `choice`, `probabilities`, `confidence`      |
+| `Score`   | where on an ordered rubric?    | `score` (can fall between levels), `probabilities`, `confidence` |
+| `Noul`    | is this statement true?        | `noul`, a probability from 0 to 1            |
+
+Price: $0.042 per million input tokens, and output is free. Jev is weak at
+arithmetic, ordering dates and writing prose, so those stay in your code or go to an LLM.
+
+## The use case
+
+Each claim is sent to Jev once with 9 questions:
+
+```
+state = { narrative, policy.coverages }            <- text only, no numbers/dates
+  ├─ claim_type          Choice  (6 claim types)
+  ├─ severity            Score   (minor → catastrophic)
+  ├─ claimant_distress   Score   (calm → panicking)
+  ├─ injury_reported     Noul
+  ├─ coverage_match      Noul    (structured instructions reference `policy.coverages`)
+  └─ fraud_* x4          Noul    (fan-out of narrow red-flag questions)
+          │
+          ▼  typed answers + confidence
+policy.py (plain, testable code)
+  • fraud score = noisy-OR of the weighted Jev fraud answers + code facts (new policy, late report)
+  • thresholds scale with the cost of a wrong decision (confidence-gated routing)
+          │
+          ▼
+FAST_TRACK | BELOW_DEDUCTIBLE | STANDARD_ADJUSTER | SENIOR_ADJUSTER
+COVERAGE_REVIEW | SIU_REVIEW | HUMAN_TRIAGE   (+ priority flag, + reasons)
+```
+
+The main pattern: **Jev reports what it sees and how sure it is; your code
+decides what to do.** Auto-paying a claim (FAST_TRACK) needs type confidence of
+at least 0.7. Anything under 0.4 goes to a human, whatever the other answers say.
+
+## Setup
+
+Requires Python 3.10+.
+
+```bash
+cd jev_poc
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+cp .env.example .env        # then add your key (see below)
+```
+
+### API key
+
+The POC picks a backend from the environment, or from `.env` at the repo root.
+`.env` is gitignored, and variables already set in your shell take precedence.
+
+| Set in `.env`         | Backend used                                       | Model                  |
+| --------------------- | -------------------------------------------------- | ---------------------- |
+| `TYPESAFE_API_KEY`    | `api.typesafe.ai` (direct, used if both keys are set) | `jev-latest`         |
+| `OPENROUTER_API_KEY`  | `https://openrouter.ai/api`                        | `~typesafe/jev-latest` |
+| neither               | offline simulator (no network)                     | `jev-simulated`        |
+
+Optionally, set `TYPESAFE_DEFAULT_MODEL` to pin a specific model version.
+
+The OpenRouter backend only changes `base_url`, the key and the model id. The
+SDK, the request and the response are the same, because OpenRouter serves the
+TypeSafe API shape.
+
+**Offline simulator.** With no key set, a local simulator (`simulator.py`) is
+plugged into the **real SDK** as its HTTP transport. The request is built the
+same way, and the response goes through the same parsing and `response_model`
+validation. Only the "model" is swapped for a keyword heuristic. Use it to learn
+the API and test the routing code, not to judge accuracy.
+
+## Run it
+
+```bash
+.venv/bin/python -m claims_triage                        # triage all claims in data/claims.json
+.venv/bin/python -m claims_triage --explain C-1003       # exact request sent, Jev's answers, decision
+.venv/bin/python -m claims_triage --text "A tree fell on my parked car"   # your own narrative
+.venv/bin/python -m claims_triage --json                 # decisions as JSON
+.venv/bin/python -m claims_triage --claims my_claims.json  # your own claims file (same shape)
+.venv/bin/python -m pytest                               # tests (always offline, no key needed)
+```
+
+The first line of the output shows which backend was used, for example
+`mode: LIVE via OpenRouter (~typesafe/jev-latest)`.
+
+## Results from real Jev
+
+A live run through OpenRouter on 2026-09-24 against `data/claims.json`:
+
+| Claim  | Route           | Type (confidence)         | Severity | Fraud | Why                                                  |
+| ------ | --------------- | ------------------------- | -------: | ----: | ---------------------------------------------------- |
+| C-1001 | FAST TRACK      | auto_collision (1.00)     | 0.0 | 0.04 | minor, covered, low risk, clear read                    |
+| C-1002 | SENIOR ADJ.     | auto_collision (0.98)     | 2.0 | 0.08 | injury p=0.99; severity Major                           |
+| C-1003 | SIU (FRAUD)     | auto_comprehensive (1.00) | 1.0 | 0.57 | payment pressure, vague details, new policy             |
+| C-1004 | ADJUSTER        | property_water (1.00)     | 1.1 | 0.09 | severity > 0.8; amount > $2,500                         |
+| C-1005 | SENIOR ADJ. (!) | property_fire (1.00)      | 3.0 | 0.13 | Catastrophic; distressed claimant marked as priority    |
+| C-1006 | SENIOR ADJ.     | liability (1.00)          | 0.9 | 0.28 | injury p=0.99; third-party liability                    |
+| C-1007 | COVERAGE REV.   | property_water (0.99)     | 1.6 | 0.12 | water loss on an auto-only policy (p=0.07)              |
+| C-1008 | BELOW DEDUCT.   | auto_comprehensive (1.00) | 0.0 | 0.09 | $180 ≤ $250 deductible                                  |
+| C-1009 | COVERAGE REV.   | other (1.00)              | 0.3 | 0.21 | coverage p=0.26 (see "Known gap")                       |
+| C-1010 | SIU (FRAUD)     | auto_collision (1.00)     | 0.3 | 0.52 | inconsistent story, vague details, pre-existing damage  |
+
+The batch made 10 calls, one per claim with all 9 questions. Latency was
+p50 342 ms and p95 360 ms. It used 8,800 input tokens, at an estimated cost of **$0.00037**.
+
+What stood out compared with the offline simulator:
+
+- Jev was very sure of the claim type on every claim (0.98–1.00). The simulator
+  was unsure on C-1008 and C-1009.
+- C-1010 (changing story plus earlier damage) went to fraud review with real Jev.
+  The simulator missed it by a hair.
+- **Known gap:** C-1009 ("something happened with my stuff") was confidently
+  labelled `other`. Confidence measures how sure the model is of its answer,
+  not how clear the claim is. So a confident `other` gets past the
+  low-confidence check and lands in coverage review, when it should go to a
+  person. Fix: send `claim_type == "other"` to `HUMAN_TRIAGE` in `policy.py`.
+
+## Troubleshooting
+
+| Symptom                                      | Likely cause / fix                                                              |
+| -------------------------------------------- | ------------------------------------------------------------------------------- |
+| `mode: OFFLINE SIMULATOR` when you expect live | Key missing or empty in `.env`, or `.env` isn't in the repo root              |
+| `TypeSafe API error 401/403`                 | Invalid key, or your OpenRouter account has no access or credit for Jev          |
+| `TypeSafe API error 422`                     | A question is malformed (e.g. over 10 Score levels or over 255 Choice options)   |
+| `TypeSafe API error 429/529`                 | Rate-limited or overloaded; the SDK retries with backoff. Lower `MAX_IN_FLIGHT`  |
+| Response validation error                    | An answer is missing or has an unexpected type; run `--explain <id>` to see the raw answers |
+
+## Files
+
+| File | Role |
+| ---- | ---- |
+| `claims_triage/questions.py` | The question set, which is this app's "prompt" |
+| `claims_triage/response.py`  | Typed response model (`response_model=`), validated by pydantic |
+| `claims_triage/policy.py`    | Deterministic routing, fraud scoring and date checks |
+| `claims_triage/pipeline.py`  | Picks the backend (TypeSafe, OpenRouter or offline), runs claims concurrently, measures latency |
+| `claims_triage/__main__.py`  | Command-line tool and `.env` loading |
+| `claims_triage/simulator.py` | Offline copy of `POST /v1/systemone` |
+| `data/claims.json`           | 10 sample claims chosen to cover every route |
+| `tests/`                     | Policy unit tests + an end-to-end test through the SDK |
+| `.env.example`               | Template for `.env` (API keys, optional model version) |
+
+## Next steps
+
+1. Close the known gap: send `other` claims to a person.
+2. Label about 200 real historical claims and tune the thresholds in `policy.py` on them.
+   Jev's answers are mostly 0.98–1.00 confident, so use the full `probabilities`,
+   not just `confidence`, when setting cut-offs.
+3. Add a System Two step: for SIU and SENIOR routes only, have an LLM draft the adjuster
+   briefing. Jev handles the cheap decision on every claim, and the LLM only runs on the few that need it.
+4. Split `other` into sub-types with a second, hierarchical classification question.
+
+Docs: https://docs.typesafe.ai (API: `/api`, patterns: `/patterns/confidence-routing`).

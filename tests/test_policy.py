@@ -1,0 +1,123 @@
+"""Routing policy tests with hand-written Jev answers (no network, no simulator)."""
+
+import copy
+
+import httpx2
+import pytest
+
+from claims_triage.policy import Route, decide, fraud_score, rule_signals
+from claims_triage.questions import FRAUD_SIGNALS
+from claims_triage.response import ClaimTriageResponse
+
+BASE_CLAIM = {
+    "id": "T-1",
+    "narrative": "irrelevant: the policy only reads Jev's answers",
+    "claimed_amount": 900,
+    "incident_date": "2026-09-10",
+    "reported_date": "2026-09-11",
+    "policy": {"start_date": "2023-01-01", "deductible": 250, "coverages": ["collision"]},
+}
+
+
+def choice(probs: dict[str, float], confidence: float) -> dict:
+    return {"type": "choice", "choice": max(probs, key=probs.get), "probabilities": probs, "confidence": confidence}
+
+
+def score(value: float, confidence: float, levels: int = 4) -> dict:
+    probs = {str(i): 1.0 if i == round(value) else 0.0 for i in range(levels)}
+    legend = {str(i): f"Level {i}: description" for i in range(levels)}
+    return {"type": "score", "score": value, "legend": legend, "probabilities": probs, "confidence": confidence}
+
+
+def noul(p: float) -> dict:
+    return {"type": "noul", "noul": p}
+
+
+def response(**overrides) -> ClaimTriageResponse:
+    answers = {
+        "claim_type": choice({"auto_collision": 0.95, "other": 0.05}, 0.9),
+        "severity": score(0.2, 0.85),
+        "claimant_distress": score(0.3, 0.8, levels=3),
+        "injury_reported": noul(0.02),
+        "coverage_match": noul(0.95),
+        **{key: noul(0.03) for key in FRAUD_SIGNALS},
+    }
+    answers.update(overrides)
+    payload = {"model": "test", "answers": answers, "usage": {"input_tokens": 1, "output_tokens": 0}}
+    http = httpx2.Response(200, json=payload, request=httpx2.Request("POST", "https://test/v1/systemone"))
+    return ClaimTriageResponse._decode(http)
+
+
+def claim(**overrides) -> dict:
+    c = copy.deepcopy(BASE_CLAIM)
+    for key, value in overrides.items():
+        if key in c["policy"]:
+            c["policy"][key] = value
+        else:
+            c[key] = value
+    return c
+
+
+def test_clean_minor_claim_is_fast_tracked():
+    assert decide(claim(), response()).route is Route.FAST_TRACK
+
+
+def test_low_type_confidence_goes_to_a_human_before_anything_else():
+    r = response(claim_type=choice({"auto_collision": 0.4, "other": 0.35, "liability": 0.25}, 0.1),
+                 fraud_payment_pressure=noul(0.99))
+    d = decide(claim(), r)
+    assert d.route is Route.HUMAN_TRIAGE
+    assert "auto_collision 40%" in d.reasons[0]
+
+
+def test_fraud_signals_route_to_siu():
+    r = response(fraud_payment_pressure=noul(0.95), fraud_vague_details=noul(0.9), fraud_inconsistent_story=noul(0.9))
+    d = decide(claim(), r)
+    assert d.route is Route.SIU_REVIEW
+    assert "payment_pressure" in d.reasons
+
+
+def test_new_policy_is_a_code_signal_not_a_model_question():
+    assert rule_signals(claim(start_date="2026-09-01")) == {"new_policy": 0.3}
+    assert rule_signals(claim()) == {}
+
+
+def test_fraud_score_is_bounded_noisy_or():
+    all_yes = response(**{key: noul(1.0) for key in FRAUD_SIGNALS})
+    s = fraud_score(all_yes, {"new_policy": 0.3, "late_report": 0.15})
+    assert 0.8 < s < 1.0
+    assert fraud_score(response(**{key: noul(0.0) for key in FRAUD_SIGNALS}), {}) == 0.0
+
+
+def test_uncovered_loss_goes_to_coverage_review():
+    assert decide(claim(), response(coverage_match=noul(0.1))).route is Route.COVERAGE_REVIEW
+
+
+def test_amount_below_deductible():
+    assert decide(claim(claimed_amount=200), response()).route is Route.BELOW_DEDUCTIBLE
+
+
+@pytest.mark.parametrize("override", [
+    {"injury_reported": noul(0.8)},
+    {"severity": score(2.4, 0.7)},
+    {"claim_type": choice({"liability": 0.9, "other": 0.1}, 0.85)},
+])
+def test_high_stakes_claims_go_to_senior_adjuster(override):
+    assert decide(claim(), response(**override)).route is Route.SENIOR_ADJUSTER
+
+
+def test_fast_track_blocked_when_model_is_only_moderately_sure():
+    r = response(claim_type=choice({"auto_collision": 0.7, "other": 0.3}, 0.55))
+    d = decide(claim(), r)
+    assert d.route is Route.STANDARD_ADJUSTER
+    assert d.reasons == ["type confidence 0.55 < 0.7"]
+
+
+def test_fast_track_blocked_by_amount():
+    d = decide(claim(claimed_amount=5_000), response())
+    assert d.route is Route.STANDARD_ADJUSTER
+    assert "amount $5,000 > $2,500" in d.reasons
+
+
+def test_distressed_claimant_is_prioritised():
+    assert decide(claim(), response(claimant_distress=score(1.8, 0.7, levels=3))).priority
